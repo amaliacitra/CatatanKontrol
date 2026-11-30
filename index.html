@@ -440,6 +440,12 @@
           >
             <i data-lucide="check" class="w-5 h-5"></i> Simpan Verifikasi
           </button>
+          <button
+            id="detailDeleteBtn"
+            class="w-full bg-white hover:bg-red-50 text-red-600 border border-red-200 font-semibold py-3 rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            <i data-lucide="trash-2" class="w-5 h-5"></i> Hapus Catatan
+          </button>
         </div>
       </div>
     </div>
@@ -831,6 +837,35 @@
         }
       });
 
+      $("detailDeleteBtn").addEventListener("click", async () => {
+        const n = allNotes[detailIndex];
+        if (!n) return;
+
+        const yakin = confirm(
+          "Yakin ingin menghapus catatan ini?\n\n" +
+            "Topik: " +
+            (n.topik || "-") +
+            "\nTindakan ini tidak bisa dibatalkan.",
+        );
+        if (!yakin) return;
+
+        setBtnLoading($("detailDeleteBtn"), true, "Menghapus...");
+        try {
+          const res = await gasRequest({ action: "delete", id: n.id });
+          if (res.success) {
+            toast("Catatan berhasil dihapus.");
+            closeDetail();
+            await loadNotes();
+          } else {
+            toast(res.error || "Gagal menghapus.", "error");
+          }
+        } catch (err) {
+          toast("Gagal terhubung ke server.", "error");
+        } finally {
+          setBtnLoading($("detailDeleteBtn"), false, "Hapus Catatan");
+        }
+      });
+
       // =============================================================
       // KOMPRESI FOTO DI BROWSER (canvas -> JPEG base64)
       // =============================================================
@@ -923,9 +958,10 @@
         try {
           const res = await gasRequest(payload);
           if (res.success) {
-            toast("Catatan berhasil disimpan.");
+            // Tandai agar toast sukses muncul setelah halaman di-reload.
+            sessionStorage.setItem("ck_saved", "1");
             closeForm();
-            await loadNotes();
+            location.reload(); // muat ulang halaman index depan
           } else {
             toast(res.error || "Gagal menyimpan.", "error");
           }
@@ -966,6 +1002,12 @@
       // =============================================================
       lucide.createIcons();
       checkSession();
+
+      // Toast "berhasil disimpan" setelah reload dari simpan catatan baru.
+      if (sessionStorage.getItem("ck_saved") === "1") {
+        sessionStorage.removeItem("ck_saved");
+        toast("Catatan berhasil disimpan.");
+      }
     </script>
   </body>
 </html>
