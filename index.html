@@ -46,6 +46,42 @@
           Roboto,
           sans-serif;
       }
+      /* Tombol mic voicenote: bulat kecil, menempel di kanan atas field. */
+      .mic-btn {
+        position: absolute;
+        top: 0.75rem;
+        right: 0.5rem;
+        width: 34px;
+        height: 34px;
+        border-radius: 9999px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #64748b; /* slate-500 */
+        background: #f1f5f9; /* slate-100 */
+        transition: all 0.2s;
+        z-index: 5;
+        flex-shrink: 0;
+      }
+      .mic-btn:hover {
+        background: #e2e8f0;
+      }
+      .mic-btn.listening {
+        background: #dc2626; /* red-600 */
+        color: white;
+        animation: mic-pulse 1.2s ease-in-out infinite;
+      }
+      @keyframes mic-pulse {
+        0% {
+          box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.5);
+        }
+        70% {
+          box-shadow: 0 0 0 12px rgba(220, 38, 38, 0);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+        }
+      }
       /* Sederhanakan scrollbar mobile agar terlihat rapi */
       ::-webkit-scrollbar {
         width: 6px;
@@ -259,7 +295,7 @@
               class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
             />
           </div>
-          <div>
+          <div class="relative">
             <label class="block text-sm font-medium text-slate-700 mb-1"
               >Nama Dokter / Poli *</label
             >
@@ -268,10 +304,18 @@
               type="text"
               required
               placeholder="cth. dr. Andi, Sp.PD / Poli Dalam"
-              class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
+              class="w-full px-4 py-3 pr-12 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
             />
+            <button
+              type="button"
+              class="mic-btn hidden"
+              data-mic-target="fDokter"
+              aria-label="Isi dengan suara"
+            >
+              <i data-lucide="mic" class="w-4 h-4"></i>
+            </button>
           </div>
-          <div>
+          <div class="relative">
             <label class="block text-sm font-medium text-slate-700 mb-1"
               >Topik / Keluhan *</label
             >
@@ -280,10 +324,18 @@
               type="text"
               required
               placeholder="cth. Kadar gula puasa"
-              class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
+              class="w-full px-4 py-3 pr-12 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
             />
+            <button
+              type="button"
+              class="mic-btn hidden"
+              data-mic-target="fTopik"
+              aria-label="Isi dengan suara"
+            >
+              <i data-lucide="mic" class="w-4 h-4"></i>
+            </button>
           </div>
-          <div>
+          <div class="relative">
             <label class="block text-sm font-medium text-slate-700 mb-1"
               >Info / Hasil Riset Mandiri</label
             >
@@ -291,8 +343,16 @@
               id="fInfo"
               rows="3"
               placeholder="Apa yang ingin Anda tanyakan / info yang ingin diperiksa ke dokter..."
-              class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm resize-none"
+              class="w-full px-4 py-3 pr-12 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm resize-none"
             ></textarea>
+            <button
+              type="button"
+              class="mic-btn hidden"
+              data-mic-target="fInfo"
+              aria-label="Isi dengan suara"
+            >
+              <i data-lucide="mic" class="w-4 h-4"></i>
+            </button>
           </div>
           <div>
             <label class="block text-sm font-medium text-slate-700 mb-1"
@@ -423,16 +483,24 @@
               </option>
             </select>
           </div>
-          <div>
+          <div class="relative">
             <label class="block text-sm font-medium text-slate-600 mb-1"
               >Jawaban / Penjelasan Dokter</label
             >
             <textarea
               id="detailJawaban"
               rows="3"
-              placeholder="Catat penjelasan / jawaban dokter di sini..."
-              class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm resize-none"
+              placeholder="Catat penjelasan / jawaban dokter di sini... (atau ketuk 🎤 dan ucapkan)"
+              class="w-full px-4 py-3 pr-12 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm resize-none"
             ></textarea>
+            <button
+              type="button"
+              class="mic-btn hidden"
+              data-mic-target="detailJawaban"
+              aria-label="Isi dengan suara"
+            >
+              <i data-lucide="mic" class="w-4 h-4"></i>
+            </button>
           </div>
           <button
             id="detailSaveBtn"
@@ -561,6 +629,126 @@
           setTimeout(() => el.remove(), 300);
         }, 3000);
       }
+
+      // =============================================================
+      // VOICENOTE (SPEECH-TO-TEXT) — Web Speech API
+      // =============================================================
+      // Dikte: ketuk mic -> ucapkan -> teks muncul di field (masih bisa
+      // diedit manual sebelum disimpan). Jika browser tidak mendukung,
+      // tombol mic tidak ditampilkan.
+      const SpeechRecognition =
+        window.SpeechRecognition || window.webkitSpeechRecognition;
+
+      let recognition = null; // instance aktif
+      let micTargetField = null; // field yang sedang didikte
+      let micBaseText = ""; // isi field sebelum dikte (transkrip di-append)
+
+      function initMicButtons() {
+        if (!SpeechRecognition) return; // browser tidak dukung -> mic disembunyikan
+        document.querySelectorAll(".mic-btn").forEach((btn) => {
+          btn.classList.remove("hidden");
+          btn.addEventListener("click", () =>
+            toggleDictation($(btn.dataset.micTarget), btn),
+          );
+        });
+      }
+
+      function stopDictation() {
+        if (recognition) {
+          try {
+            recognition.stop();
+          } catch (e) {
+            /* abaikan */
+          }
+        }
+        document
+          .querySelectorAll(".mic-btn.listening")
+          .forEach((b) => b.classList.remove("listening"));
+        recognition = null;
+        micTargetField = null;
+        micBaseText = "";
+      }
+
+      function toggleDictation(field, btn) {
+        if (recognition && micTargetField === field) {
+          stopDictation();
+          return;
+        }
+        stopDictation(); // pastikan dikte lain berhenti dulu
+
+        micTargetField = field;
+        micBaseText = field.value || "";
+
+        recognition = new SpeechRecognition();
+        recognition.lang = "id-ID";
+        recognition.continuous = true; // rekam terus sampai dimatikan
+        recognition.interimResults = true; // teks sementara tampil live
+        recognition.maxAlternatives = 1;
+
+        let finalChunk = ""; // hasil final sejak dikte ini dimulai
+
+        recognition.onresult = (event) => {
+          let interim = "";
+          for (
+            let i = event.resultIndex;
+            i < event.results.length;
+            i++
+          ) {
+            const res = event.results[i];
+            if (res.isFinal) {
+              finalChunk += res[0].transcript;
+            } else {
+              interim += res[0].transcript;
+            }
+          }
+          // Tampilkan: teks lama + hasil final + teks sementara.
+          const combined = (micBaseText ? micBaseText + " " : "") + finalChunk;
+          field.value = (combined + " " + interim).trim();
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+
+        recognition.onerror = (event) => {
+          if (event.error === "no-speech") return; // jangan ganggu, biarkan lanjut
+          if (event.error === "not-allowed") {
+            toast(
+              "Akses mikrofon ditolak. Izinkan mikrofon di pengaturan browser.",
+              "error",
+            );
+            stopDictation();
+            return;
+          }
+          toast("Dikte suara gagal: " + event.error, "error");
+          stopDictation();
+        };
+
+        recognition.onend = () => {
+          // iOS Safari sering berhenti sendiri — auto-restart jika masih aktif.
+          if (recognition) {
+            try {
+              recognition.start();
+            } catch (e) {
+              stopDictation();
+            }
+          }
+        };
+
+        try {
+          recognition.start();
+          btn.classList.add("listening");
+          toast("Mendengarkan... ketuk mic lagi untuk berhenti.", "info");
+        } catch (e) {
+          stopDictation();
+          toast("Tidak dapat memulai dikte suara.", "error");
+        }
+      }
+
+      // Berhenti berdikte saat modal ditutup (teks final tetap tersimpan di field).
+      document
+        .querySelectorAll("[data-close-modal]")
+        .forEach((el) => el.addEventListener("click", stopDictation));
+      document
+        .querySelectorAll("[data-close-detail]")
+        .forEach((el) => el.addEventListener("click", stopDictation));
 
       // =============================================================
       // LAYAR KUNCI PIN
@@ -1001,6 +1189,8 @@
       // INISIALISASI
       // =============================================================
       lucide.createIcons();
+      initMicButtons();
+      lucide.createIcons(); // render ulang ikon mic yang baru ditampilkan
       checkSession();
 
       // Toast "berhasil disimpan" setelah reload dari simpan catatan baru.
