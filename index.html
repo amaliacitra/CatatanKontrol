@@ -483,9 +483,9 @@
         if (method === "POST") {
           opts.headers = { "Content-Type": "text/plain;charset=utf-8" };
           opts.body = JSON.stringify(payload);
-        } else {
-          opts.headers = { "Content-Type": "application/json" };
         }
+        // GET: tanpa header agar tetap "simple request" (tidak memicu preflight
+        // CORS OPTIONS yang tidak didukung Google Apps Script).
         return fetch(GAS_WEB_APP_URL, opts).then((r) => r.json());
       }
 
