@@ -268,10 +268,10 @@
     <!-- ===================================================== -->
     <!-- MODAL FORM TAMBAH CATATAN -->
     <!-- ===================================================== -->
-    <div id="formModal" class="hidden fixed inset-0 z-50">
+    <div id="formModal" class="hidden fixed inset-0 z-50 flex items-end md:items-center justify-center">
       <div class="absolute inset-0 bg-black/40" data-close-modal></div>
       <div
-        class="absolute inset-x-0 bottom-0 max-h-[92vh] overflow-y-auto bg-white rounded-t-3xl p-5 pb-8 fade-in"
+        class="relative w-full md:max-w-xl max-h-[92vh] md:max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl md:rounded-2xl p-5 md:p-8 pb-8 fade-in md:shadow-2xl"
       >
         <div class="flex items-center justify-between mb-4">
           <h2 id="formTitle" class="text-lg font-bold text-slate-800">Catatan Baru</h2>
@@ -405,10 +405,10 @@
     <!-- ===================================================== -->
     <!-- MODAL / DRAWER DETAIL CATATAN + VERIFIKASI DOKTER -->
     <!-- ===================================================== -->
-    <div id="detailModal" class="hidden fixed inset-0 z-50">
+    <div id="detailModal" class="hidden fixed inset-0 z-50 flex items-end md:items-center justify-center">
       <div class="absolute inset-0 bg-black/40" data-close-detail></div>
       <div
-        class="absolute inset-x-0 bottom-0 max-h-[94vh] overflow-y-auto bg-white rounded-t-3xl p-5 pb-8 fade-in"
+        class="relative w-full md:max-w-2xl max-h-[94vh] md:max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl md:rounded-2xl p-5 md:p-8 pb-8 fade-in md:shadow-2xl"
       >
         <div class="flex items-center justify-between mb-4">
           <h2 id="detailTopik" class="text-lg font-bold text-slate-800"></h2>
@@ -1257,15 +1257,11 @@
             const res = await gasRequest(payload);
             if (res.success) {
               closeForm();
-              const cand = allNotes.find((x) => x.id === editingId);
-              if (cand) {
-                cand.tanggal = payload.tanggal;
-                cand.dokter = payload.dokter;
-                cand.topik = payload.topik;
-                cand.info = payload.info;
-              }
+              // Muat ulang dari server agar field foto (photoFileId/photoUrl)
+              // yang baru ikut ter-update — kalau tidak, detail masih menampilkan
+              // foto lama dari objek allNotes yang belum di-refresh.
+              await loadNotes();
               toast("Catatan berhasil diperbarui.");
-              render();
             } else {
               toast(res.error || "Gagal menyimpan perubahan.", "error");
             }
