@@ -274,7 +274,7 @@
         class="absolute inset-x-0 bottom-0 max-h-[92vh] overflow-y-auto bg-white rounded-t-3xl p-5 pb-8 fade-in"
       >
         <div class="flex items-center justify-between mb-4">
-          <h2 class="text-lg font-bold text-slate-800">Catatan Baru</h2>
+          <h2 id="formTitle" class="text-lg font-bold text-slate-800">Catatan Baru</h2>
           <button
             data-close-modal
             class="p-2 rounded-full text-slate-400 hover:bg-slate-100"
@@ -319,13 +319,13 @@
             <label class="block text-sm font-medium text-slate-700 mb-1"
               >Topik / Keluhan *</label
             >
-            <input
+            <textarea
               id="fTopik"
-              type="text"
+              rows="3"
               required
               placeholder="cth. Kadar gula puasa"
-              class="w-full px-4 py-3 pr-12 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
-            />
+              class="w-full px-4 py-3 pr-12 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm resize-none"
+            ></textarea>
             <button
               type="button"
               class="mic-btn hidden"
@@ -396,7 +396,7 @@
             class="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-4 rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <i data-lucide="save" class="w-5 h-5"></i>
-            <span>Simpan Catatan</span>
+            <span id="saveBtnLabel">Simpan Catatan</span>
           </button>
         </form>
       </div>
@@ -463,6 +463,18 @@
         <hr class="my-4" />
 
         <!-- Verifikasi dokter -->
+        <div id="editActionWrap" class="mb-4">
+          <button
+            id="detailEditBtn"
+            class="w-full bg-white hover:bg-brand-50 text-brand-700 border border-brand-300 font-semibold py-3 rounded-xl transition flex items-center justify-center gap-2"
+          >
+            <i data-lucide="pencil" class="w-5 h-5"></i> Edit Catatan
+          </button>
+          <p class="text-[11px] text-slate-400 mt-1 text-center">
+            Catatan hanya bisa diedit sebelum status diverifikasi.
+          </p>
+        </div>
+
         <p class="text-sm font-semibold text-slate-700 mb-2">
           Verifikasi Dokter
         </p>
@@ -541,6 +553,9 @@
       let searchTerm = "";
       let detailIndex = -1; // index catatan yang sedang dibuka di modal detail
       let selectedPhotoDataUrl = null;
+      let editingId = null; // id catatan yang sedang diedit (null = mode tambah baru)
+      let existingPhotoUrl = null; // URL foto lama saat edit (untuk preview)
+      let photoRemoved = false; // saat edit, user menandai hapus foto lama
 
       // =============================================================
       // UTILITAS
@@ -566,6 +581,29 @@
         const d = document.createElement("div");
         d.textContent = s === undefined || s === null ? "" : String(s);
         return d.innerHTML;
+      }
+
+      // Bangun URL thumbnail Drive yang andal dimuat di <img>.
+      // uc?export=view sering gagal dimuat langsung di browser (di-curl
+      // bisa berhasil). thumbnail?id=<fileId> mengembalikan gambar langsung.
+      function thumbnailUrl(photoUrl, photoFileId) {
+        if (photoFileId) {
+          return (
+            "https://drive.google.com/thumbnail?id=" +
+            photoFileId +
+            "&sz=w1400"
+          );
+        }
+        // Fallback: ekstrak id dari URL lama bila fileId kosong.
+        if (photoUrl && photoUrl.indexOf("id=") !== -1) {
+          const m = photoUrl.match(/id=([^&]+)/);
+          if (m) {
+            return (
+              "https://drive.google.com/thumbnail?id=" + m[1] + "&sz=w1400"
+            );
+          }
+        }
+        return photoUrl || "";
       }
 
       function statusLabel(s) {
@@ -972,10 +1010,16 @@
         // Foto
         if (n.photoUrl) {
           $("detailPhotoWrap").classList.remove("hidden");
-          $("detailPhoto").src = n.photoUrl;
+          // Pakai URL thumbnail agar andal dimuat di <img> (uc?export=view
+          // sering gagal dimuat langsung di browser meski bisa di-curl).
+          $("detailPhoto").src = thumbnailUrl(n.photoUrl, n.photoFileId);
         } else {
           $("detailPhotoWrap").classList.add("hidden");
         }
+
+        // Tombol edit hanya muncul saat status masih pending.
+        const isPending = (n.status || "pending") === "pending";
+        $("editActionWrap").classList.toggle("hidden", !isPending);
 
         // Form verifikasi
         $("detailStatusSelect").value = n.status || "pending";
@@ -993,6 +1037,13 @@
       document
         .querySelectorAll("[data-close-detail]")
         .forEach((el) => el.addEventListener("click", closeDetail));
+
+      // Buka form tambah dalam mode EDIT untuk catatan pending.
+      $("detailEditBtn").addEventListener("click", () => {
+        const n = allNotes[detailIndex];
+        if (!n) return;
+        openFormForEdit(n);
+      });
 
       $("detailSaveBtn").addEventListener("click", async () => {
         const n = allNotes[detailIndex];
@@ -1091,6 +1142,9 @@
         if (!file) return;
         try {
           selectedPhotoDataUrl = await compressImage(file);
+          // Pilih foto baru = batalkan tanda hapus.
+          photoRemoved = false;
+          existingPhotoUrl = null;
           $("photoPreview").src = selectedPhotoDataUrl;
           $("photoPreviewWrap").classList.remove("hidden");
           $("photoPicker").classList.add("hidden");
@@ -1102,25 +1156,73 @@
       $("photoRemove").addEventListener("click", () => {
         selectedPhotoDataUrl = null;
         $("fPhoto").value = "";
+        // Saat mode edit: hapus foto lama yang sudah ada.
+        if (editingId) {
+          photoRemoved = true;
+          existingPhotoUrl = null;
+        }
         $("photoPreviewWrap").classList.add("hidden");
         $("photoPicker").classList.remove("hidden");
       });
 
       // =============================================================
-      // MODAL FORM TAMBAH CATATAN
+      // MODAL FORM TAMBAH / EDIT CATATAN
       // =============================================================
       function openForm() {
+        // Mode tambah baru: kosongkan state edit.
+        editingId = null;
+        existingPhotoUrl = null;
+        photoRemoved = false;
+        $("formTitle").textContent = "Catatan Baru";
+        $("saveBtnLabel").textContent = "Simpan Catatan";
         $("formModal").classList.remove("hidden");
         // Default tanggal = hari ini
         if (!$("fTanggal").value) {
           $("fTanggal").value = new Date().toISOString().slice(0, 10);
         }
       }
+
+      // Mode edit: isi form dengan data catatan (harus status pending).
+      function openFormForEdit(n) {
+        editingId = n.id;
+        existingPhotoUrl = n.photoUrl || "";
+        photoRemoved = false;
+        selectedPhotoDataUrl = null;
+
+        $("formTitle").textContent = "Edit Catatan";
+        $("saveBtnLabel").textContent = "Simpan Perubahan";
+
+        $("fTanggal").value = n.tanggal
+          ? String(n.tanggal).slice(0, 10)
+          : new Date().toISOString().slice(0, 10);
+        $("fDokter").value = n.dokter || "";
+        $("fTopik").value = n.topik || "";
+        $("fInfo").value = n.info || "";
+
+        // Foto: tampilkan foto lama bila ada.
+        if (existingPhotoUrl) {
+          $("photoPreview").src = thumbnailUrl(existingPhotoUrl, n.photoFileId);
+          $("photoPreviewWrap").classList.remove("hidden");
+          $("photoPicker").classList.add("hidden");
+        } else {
+          $("photoPreviewWrap").classList.add("hidden");
+          $("photoPicker").classList.remove("hidden");
+        }
+
+        // Tutup detail, buka form.
+        closeDetail();
+        $("formModal").classList.remove("hidden");
+        lucide.createIcons();
+      }
+
       function closeForm() {
         $("formModal").classList.add("hidden");
         $("noteForm").reset();
         $("fTanggal").value = "";
         selectedPhotoDataUrl = null;
+        editingId = null;
+        existingPhotoUrl = null;
+        photoRemoved = false;
         $("photoPreviewWrap").classList.add("hidden");
         $("photoPicker").classList.remove("hidden");
       }
@@ -1132,6 +1234,50 @@
 
       $("noteForm").addEventListener("submit", async (e) => {
         e.preventDefault();
+
+        if (editingId) {
+          // ---- MODE EDIT ----
+          const payload = {
+            action: "update",
+            id: editingId,
+            tanggal: $("fTanggal").value,
+            dokter: $("fDokter").value.trim(),
+            topik: $("fTopik").value.trim(),
+            info: $("fInfo").value.trim(),
+          };
+          // Status & jawaban dokter tidak diubah saat edit isi catatan.
+          if (photoRemoved) {
+            payload.removePhoto = true;
+          } else if (selectedPhotoDataUrl) {
+            payload.photo = selectedPhotoDataUrl;
+          }
+
+          setBtnLoading($("saveBtn"), true, "Menyimpan...");
+          try {
+            const res = await gasRequest(payload);
+            if (res.success) {
+              closeForm();
+              const cand = allNotes.find((x) => x.id === editingId);
+              if (cand) {
+                cand.tanggal = payload.tanggal;
+                cand.dokter = payload.dokter;
+                cand.topik = payload.topik;
+                cand.info = payload.info;
+              }
+              toast("Catatan berhasil diperbarui.");
+              render();
+            } else {
+              toast(res.error || "Gagal menyimpan perubahan.", "error");
+            }
+          } catch (err) {
+            toast("Gagal terhubung ke server.", "error");
+          } finally {
+            setBtnLoading($("saveBtn"), false, "Simpan Perubahan");
+          }
+          return;
+        }
+
+        // ---- MODE TAMBAH BARU ----
         const payload = {
           action: "create",
           tanggal: $("fTanggal").value,
