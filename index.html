@@ -453,11 +453,27 @@
           >
             Foto
           </p>
-          <img
-            id="detailPhoto"
-            class="max-h-72 rounded-xl object-contain bg-slate-100 w-full"
-            alt="Foto catatan"
-          />
+          <button
+            type="button"
+            id="detailPhotoBtn"
+            class="relative w-full block rounded-xl overflow-hidden group"
+            aria-label="Perbesar foto"
+          >
+            <img
+              id="detailPhoto"
+              class="max-h-72 rounded-xl object-contain bg-slate-100 w-full"
+              alt="Foto catatan"
+            />
+            <span
+              class="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/20 transition opacity-0 group-hover:opacity-100"
+            >
+              <span
+                class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/60 text-white text-xs font-medium"
+              >
+                <i data-lucide="zoom-in" class="w-4 h-4"></i> Perbesar
+              </span>
+            </span>
+          </button>
         </div>
 
         <hr class="my-4" />
@@ -527,6 +543,31 @@
           </button>
         </div>
       </div>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- LIGHTBOX FOTO (tampilan layar penuh) -->
+    <!-- ===================================================== -->
+    <div
+      id="photoLightbox"
+      class="hidden fixed inset-0 z-[70] flex items-center justify-center bg-black/90"
+    >
+      <!-- backdrop: klik untuk menutup -->
+      <div class="absolute inset-0" data-close-lightbox></div>
+      <button
+        type="button"
+        data-close-lightbox
+        aria-label="Tutup"
+        class="absolute top-4 right-4 z-10 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white"
+      >
+        <i data-lucide="x" class="w-6 h-6"></i>
+      </button>
+      <img
+        id="lightboxImg"
+        src=""
+        alt="Foto catatan (diperbesar)"
+        class="relative max-w-[94vw] max-h-[90vh] w-auto h-auto object-contain rounded-lg shadow-2xl"
+      />
     </div>
 
     <!-- ===================================================== -->
@@ -605,6 +646,53 @@
         }
         return photoUrl || "";
       }
+
+      // URL resolusi lebih besar untuk lightbox layar penuh (lebih tajam saat
+      // diperbesar). Format thumbnail Drive tetap dipakai agar andal di <img>.
+      function lightboxUrl(photoUrl, photoFileId) {
+        if (photoFileId) {
+          return (
+            "https://drive.google.com/thumbnail?id=" +
+            photoFileId +
+            "&sz=w2000"
+          );
+        }
+        if (photoUrl && photoUrl.indexOf("id=") !== -1) {
+          const m = photoUrl.match(/id=([^&]+)/);
+          if (m) {
+            return (
+              "https://drive.google.com/thumbnail?id=" + m[1] + "&sz=w2000"
+            );
+          }
+        }
+        return photoUrl || "";
+      }
+
+      // ---- Lightbox foto layar penuh ----
+      function openLightbox(url) {
+        if (!url) return;
+        $("lightboxImg").src = url;
+        const lb = $("photoLightbox");
+        lb.classList.remove("hidden");
+        document.body.style.overflow = "hidden"; // kunci scroll latar
+        lucide.createIcons();
+      }
+      function closeLightbox() {
+        $("photoLightbox").classList.add("hidden");
+        $("lightboxImg").src = "";
+        document.body.style.overflow = "";
+      }
+      document
+        .querySelectorAll("[data-close-lightbox]")
+        .forEach((el) => el.addEventListener("click", closeLightbox));
+      $("detailPhotoBtn").addEventListener("click", () => {
+        openLightbox($("detailPhotoBtn").dataset.lightbox || "");
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !$("photoLightbox").classList.contains("hidden")) {
+          closeLightbox();
+        }
+      });
 
       function statusLabel(s) {
         return (
@@ -1084,9 +1172,14 @@
           $("detailPhotoWrap").classList.remove("hidden");
           // Pakai URL thumbnail agar andal dimuat di <img> (uc?export=view
           // sering gagal dimuat langsung di browser meski bisa di-curl).
-          $("detailPhoto").src = thumbnailUrl(n.photoUrl, n.photoFileId);
+          const small = thumbnailUrl(n.photoUrl, n.photoFileId);
+          $("detailPhoto").src = small;
+          // Simpan URL resolusi lebih besar untuk lightbox layar penuh.
+          $("detailPhotoBtn").dataset.lightbox =
+            lightboxUrl(n.photoUrl, n.photoFileId);
         } else {
           $("detailPhotoWrap").classList.add("hidden");
+          $("detailPhotoBtn").dataset.lightbox = "";
         }
 
         // Tombol edit hanya muncul saat status masih pending.
