@@ -886,7 +886,9 @@
       const STATUS_ORDER = { pending: 0, valid: 1, mitos: 2 };
 
       // Ekstrak angka tanggal (YYYYMMDD) dari "YYYY-MM-DD" atau string ISO
-      // ("2024-11-30T00:00:00.000Z") untuk keperluan urutan.
+      // ("2024-11-30T00:00:00.000Z") untuk keperluan urutan. Karena semua
+      // tanggal tersimpan seragam (Sheets Date), pergeseran zonanya sama,
+      // sehingga urutan relatif tetap benar.
       function tanggalNum(v) {
         if (!v) return 0;
         const m = String(v)
@@ -900,31 +902,54 @@
         );
       }
 
-      // Tampilkan tanggal dalam format Indonesia (WIB). Terima baik
-      // "YYYY-MM-DD" maupun string ISO dari Sheet; tanggal diambil dari
-      // bagian tanggal murninya (bukan dikonversi ke zona browser) sehingga
-      // tanggal kalender selalu utuh walau zona browser berbeda.
-      function formatTanggal(v) {
-        if (!v) return "";
+      // Ambil komponen {y, mo, d} dalam zona WIB (Asia/Jakarta).
+      // - "YYYY-MM-DD"      -> tanggal polos, dibaca apa adanya (tanpa jam).
+      // - datetime/ISO UTC (mis. "2026-12-10T17:00:00.000Z") -> parse sebagai
+      //   titik waktu LALU diformat ulang di zona WIB. Contoh: 17:00 UTC = 00:00
+      //   WIB keesokan hari, jadi "2026-12-10T17:00:00.000Z" -> {11,12,2026}.
+      // Mengembalikan null bila tidak bisa diparse.
+      function tanggalParts(v) {
+        if (!v) return null;
         const s = String(v).trim();
-        let y, mo, d;
         const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-        if (m) {
-          y = +m[1];
-          mo = +m[2];
-          d = +m[3];
-        } else {
-          const dt = new Date(s);
-          if (isNaN(dt.getTime())) return s;
-          y = dt.getFullYear();
-          mo = dt.getMonth() + 1;
-          d = dt.getDate();
+        if (m && !s.includes("T")) {
+          return { y: +m[1], mo: +m[2], d: +m[3] };
         }
+        const dt = new Date(s);
+        if (isNaN(dt.getTime())) return null;
+        const parts = new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Jakarta",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).formatToParts(dt);
+        let y, mo, d;
+        parts.forEach((p) => {
+          if (p.type === "year") y = +p.value;
+          else if (p.type === "month") mo = +p.value;
+          else if (p.type === "day") d = +p.value;
+        });
+        return { y, mo, d };
+      }
+
+      // Tampilkan tanggal dalam format Indonesia (WIB).
+      function formatTanggal(v) {
+        const p = tanggalParts(v);
+        if (!p) return v ? String(v) : "";
         const months = [
           "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
           "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
         ];
-        return d + " " + months[mo - 1] + " " + y;
+        return p.d + " " + months[p.mo - 1] + " " + p.y;
+      }
+
+      // "2026-12-10T17:00:00.000Z" -> "2026-12-11" (zona WIB). Dipakai untuk
+      // mengisi input tanggal (type=date) saat mode edit.
+      function tanggalYMD(v) {
+        const p = tanggalParts(v);
+        if (!p) return "";
+        const pad = (n) => String(n).padStart(2, "0");
+        return p.y + "-" + pad(p.mo) + "-" + pad(p.d);
       }
 
       function getFiltered() {
@@ -1240,7 +1265,7 @@
         $("saveBtnLabel").textContent = "Simpan Perubahan";
 
         $("fTanggal").value = n.tanggal
-          ? String(n.tanggal).slice(0, 10)
+          ? tanggalYMD(n.tanggal)
           : new Date().toISOString().slice(0, 10);
         $("fDokter").value = n.dokter || "";
         $("fTopik").value = n.topik || "";
