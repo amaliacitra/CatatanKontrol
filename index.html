@@ -882,8 +882,53 @@
       // =============================================================
       // RENDER LIST + FILTER + SEARCH
       // =============================================================
+      // Urutan prioritas status: pending -> valid -> mitos
+      const STATUS_ORDER = { pending: 0, valid: 1, mitos: 2 };
+
+      // Ekstrak angka tanggal (YYYYMMDD) dari "YYYY-MM-DD" atau string ISO
+      // ("2024-11-30T00:00:00.000Z") untuk keperluan urutan.
+      function tanggalNum(v) {
+        if (!v) return 0;
+        const m = String(v)
+          .trim()
+          .match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return +m[1] * 10000 + +m[2] * 100 + +m[3];
+        const dt = new Date(v);
+        if (isNaN(dt.getTime())) return 0;
+        return (
+          dt.getFullYear() * 10000 + (dt.getMonth() + 1) * 100 + dt.getDate()
+        );
+      }
+
+      // Tampilkan tanggal dalam format Indonesia (WIB). Terima baik
+      // "YYYY-MM-DD" maupun string ISO dari Sheet; tanggal diambil dari
+      // bagian tanggal murninya (bukan dikonversi ke zona browser) sehingga
+      // tanggal kalender selalu utuh walau zona browser berbeda.
+      function formatTanggal(v) {
+        if (!v) return "";
+        const s = String(v).trim();
+        let y, mo, d;
+        const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) {
+          y = +m[1];
+          mo = +m[2];
+          d = +m[3];
+        } else {
+          const dt = new Date(s);
+          if (isNaN(dt.getTime())) return s;
+          y = dt.getFullYear();
+          mo = dt.getMonth() + 1;
+          d = dt.getDate();
+        }
+        const months = [
+          "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
+          "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+        ];
+        return d + " " + months[mo - 1] + " " + y;
+      }
+
       function getFiltered() {
-        return allNotes.filter((n) => {
+        const list = allNotes.filter((n) => {
           if (currentFilter !== "all" && n.status !== currentFilter)
             return false;
           if (searchTerm) {
@@ -898,6 +943,14 @@
           }
           return true;
         });
+        // Urutkan: status (pending -> valid -> mitos), lalu tanggal terbaru dulu.
+        list.sort((a, b) => {
+          const sa = a.status !== undefined ? STATUS_ORDER[a.status] : 0;
+          const sb = b.status !== undefined ? STATUS_ORDER[b.status] : 0;
+          if (sa !== sb) return sa - sb;
+          return tanggalNum(b.tanggal) - tanggalNum(a.tanggal);
+        });
+        return list;
       }
 
       function render() {
@@ -922,16 +975,10 @@
         }
 
         wrap.innerHTML = list
-          .map((n, idx) => {
-            const date = n.tanggal
-              ? new Date(n.tanggal + "T00:00:00").toLocaleDateString("id-ID", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                })
-              : "";
+          .map((n) => {
+            const date = formatTanggal(n.tanggal);
             return `
-          <article data-idx="${idx}" class="note-card bg-white rounded-xl shadow-sm p-4 cursor-pointer hover:shadow-md transition">
+          <article data-idx="${allNotes.indexOf(n)}" class="note-card bg-white rounded-xl shadow-sm p-4 cursor-pointer hover:shadow-md transition">
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
                 <p class="font-semibold text-slate-800 truncate">${esc(n.topik)}</p>
@@ -1001,7 +1048,7 @@
           esc(n.dokter || "-") +
           "</div>" +
           '<div><i data-lucide="calendar" class="w-3 h-3 inline"></i> ' +
-          esc(n.tanggal || "-") +
+          esc(formatTanggal(n.tanggal) || "-") +
           "</div>";
 
         $("detailStatusBadge").innerHTML = statusBadge(n.status);
